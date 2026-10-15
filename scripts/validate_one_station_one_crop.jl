@@ -159,7 +159,7 @@ function main(crop_file_path, station_, _crop_type)
                 if (hk_clim_df[1, "date"] < crop_date < hk_clim_df[end, "date"]) &&
                    (string(yeari) in names(yield_df)) &&
                    !(ismissing(yield_df[1, string(yeari)]))
-                    append!(target_output, yield_df[1, string(yeari)] / 10)
+                    append!(target_output, yield_df[1, string(yeari)] / 10 * CropGrowthTutorial.DM_FRACTION[crop_type])
                 else
                     push!(inds, _i)
                 end
@@ -212,7 +212,7 @@ function main(crop_file_path, station_, _crop_type)
                 if use_biomass
                     push!(simulated_yield, ustrip(cropfield.dayout[end, "Biomass"]))
                 else
-                    push!(simulated_yield, ustrip(cropfield.dayout[end, "Y(fresh)"]))
+                    push!(simulated_yield, ustrip(cropfield.dayout[end, "Y(dry)"]))
                 end
             end
 

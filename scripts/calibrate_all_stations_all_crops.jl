@@ -147,7 +147,8 @@ function main()
                         yeari = rowi.year
                         crop_date = rowi.sowingdate
                         if (hk_clim_df[1, "date"] < crop_date < hk_clim_df[end, "date"]) && (string(yeari) in names(yield_df)) && !(ismissing(yield_df[1, string(yeari)]))
-                            append!(target_output, yield_df[1, string(yeari)] / 10)
+                            # dt/ha as reported -> t dry matter/ha (silage maize: whole-plant fresh matter at 35 % DM)
+                            append!(target_output, yield_df[1, string(yeari)] / 10 * CropGrowthTutorial.DM_FRACTION[crop_type])
                         else
                             push!(inds, _i)
                         end

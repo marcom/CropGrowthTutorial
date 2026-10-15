@@ -16,30 +16,27 @@ function calibrate_biomass_yield_parameters!(crop_dict, crop_name, soil_type, hk
     target_value = target_array[i]
 
     u, pars = _calibrate_biomass_yield_parameters(crop, crop_dict, crop_name, soil_type, crop_date, hk_clim_df, target_value, var_name; kw...)
-    
-    for key in keys(pars)
-        ii = Int(pars[key][1])
-        crop_dict[key] = u[ii]
-    end
-
-    # given GDDCDC recalculate GDDaysToSenescence
-    cdc = crop_dict["GDDCDC"]
-    ltoharvest = crop_dict["GDDaysToHarvest"]
-    ccx = crop.CCx
-    ltosenscence = recalculate_GDDaysToSenescence(cdc, ltoharvest, ccx)
-    crop_dict["GDDaysToSenescence"] = round(Int, ltosenscence)
-
-    # reset HI to be an integer
-    if var_name == :Yield
-        crop_dict["HI"] = round(Int, crop_dict["HI"])
-    end
-
-    return nothing 
+    apply_solution!(crop_dict, u, pars, crop, var_name)
+    return nothing
 end
 
-function _calibrate_biomass_yield_parameters(crop, crop_dict, crop_name, soil_type, crop_date, hk_clim_df, target_value, var_name; kw...)
+"""
+    apply_solution!(crop_dict, u, pars, crop, var_name)
 
-    # parameters to calibrate have some bounds and initial condition picked by hand 
+store the optimised parameters `u` in `crop_dict`, with the derived GDDaysToSenescence and an integer HI
+"""
+function apply_solution!(crop_dict, u, pars, crop, var_name)
+    merge!(crop_dict, trial_crop_dict(u, pars, crop, crop_dict, var_name))
+    return nothing
+end
+
+"""
+    pars = biomass_yield_parameter_bounds(crop, crop_dict, var_name)
+
+parameters calibrated in the biomass/yield step: name => [index, lower bound, upper bound, unused initial value]
+"""
+function biomass_yield_parameter_bounds(crop, crop_dict, var_name)
+    # parameters to calibrate have some bounds and initial condition picked by hand
     pars = Dict(
         "GDtranspLow" => [1, 2, crop.Tupper-crop.Tbase-5, 2],
         "WP" => [2, 0.8*crop.WP, 1.33*crop.WP, 1.33*crop.WP],
@@ -49,43 +46,37 @@ function _calibrate_biomass_yield_parameters(crop, crop_dict, crop_name, soil_ty
     if var_name == :Yield
         pars["HI"] = [5, 0.9*crop.HI, 1.1*crop.HI, crop.HI]
     end
+    return pars
+end
 
-    # optimization function
-    function get_val(x, p)
-        # given GDDCDC recalculate GDDaysToSenescence
-        cdc = x[Int(p["GDDCDC"][1])]
-        ltoharvest = crop_dict["GDDaysToHarvest"]
-        ccx = crop.CCx
-        ltosenscence = recalculate_GDDaysToSenescence(cdc, ltoharvest, ccx)
-        _crop_dict = Dict(
-                    "GDDaysToSenescence" => round(Int,ltosenscence),
-                    "GDtranspLow" => x[Int(p["GDtranspLow"][1])],
-                    "WP" => x[Int(p["WP"][1])],
-                    "GDDCGC" => x[Int(p["GDDCGC"][1])],
-                    "GDDCDC" => x[Int(p["GDDCDC"][1])],
-        )
-        if var_name == :Yield
-            _crop_dict["HI"] = round(Int,x[Int(p["HI"][1])])
-        end
+"""
+    trial = trial_crop_dict(x, pars, crop, crop_dict, var_name)
 
-        kw = (
-            crop_dict = merge(crop_dict, _crop_dict),
-            )
-
-
-        cropfield, all_ok = run_simulation(soil_type, crop_name, crop_date, hk_clim_df; kw...)
-        if !all_ok.logi
-            return Inf
-        else
-            if var_name == :Yield
-                return (cropfield.dayout[end,"Y(fresh)"].val - target_value)^2
-            elseif var_name == :Biomass
-                return (cropfield.dayout[end,"Biomass"].val - target_value)^2
-            end
-        end
+crop parameters for the optimiser's trial vector `x`
+"""
+function trial_crop_dict(x, pars, crop, crop_dict, var_name)
+    # given GDDCDC recalculate GDDaysToSenescence
+    cdc = x[Int(pars["GDDCDC"][1])]
+    ltosenscence = recalculate_GDDaysToSenescence(cdc, crop_dict["GDDaysToHarvest"], crop.CCx)
+    _crop_dict = Dict(
+                "GDDaysToSenescence" => round(Int,ltosenscence),
+                "GDtranspLow" => x[Int(pars["GDtranspLow"][1])],
+                "WP" => x[Int(pars["WP"][1])],
+                "GDDCGC" => x[Int(pars["GDDCGC"][1])],
+                "GDDCDC" => x[Int(pars["GDDCDC"][1])],
+    )
+    if var_name == :Yield
+        _crop_dict["HI"] = round(Int,x[Int(pars["HI"][1])])
     end
+    return merge(crop_dict, _crop_dict)
+end
 
-    # make the bounds
+"""
+    u = solve_bounded(get_val, pars; kw...)
+
+minimise `get_val(x, pars)` within the bounds of `pars` with BlackBoxOptim
+"""
+function solve_bounded(get_val, pars; kw...)
     lb = zeros(length(pars))
     ub = zeros(length(pars))
     u0 = zeros(length(pars))
@@ -93,20 +84,37 @@ function _calibrate_biomass_yield_parameters(crop, crop_dict, crop_name, soil_ty
         ii = Int(pars[key][1])
         lb[ii] = pars[key][2]
         ub[ii] = pars[key][3]
-        u0[ii] = (ub[ii] + lb[ii])/2 
+        u0[ii] = (ub[ii] + lb[ii])/2
     end
-
-    # make optimization problem
     prob = OptimizationProblem(get_val, u0, pars, lb = lb, ub = ub)
-
-    # solve the optimization problem
     maxiters = get(kw, :maxiters, 100)
     rng_seed = get(kw, :rng_seed, nothing)
     sol = solve(prob, BBO_adaptive_de_rand_1_bin_radiuslimited();
                 maxiters=maxiters,
                 (isnothing(rng_seed) ? (; ) : (; RngSeed=rng_seed, RandomizeRngSeed=false))...
     )
-    return sol.u, pars
+    return sol.u
+end
+
+function _calibrate_biomass_yield_parameters(crop, crop_dict, crop_name, soil_type, crop_date, hk_clim_df, target_value, var_name; kw...)
+    pars = biomass_yield_parameter_bounds(crop, crop_dict, var_name)
+
+    # optimization function; targets are dry matter (t/ha): grain dry yield or above-ground biomass
+    function get_val(x, p)
+        cropfield, all_ok = run_simulation(soil_type, crop_name, crop_date, hk_clim_df;
+                                           crop_dict = trial_crop_dict(x, p, crop, crop_dict, var_name))
+        if !all_ok.logi
+            return Inf
+        else
+            if var_name == :Yield
+                return (cropfield.dayout[end,"Y(dry)"].val - target_value)^2
+            elseif var_name == :Biomass
+                return (cropfield.dayout[end,"Biomass"].val - target_value)^2
+            end
+        end
+    end
+
+    return solve_bounded(get_val, pars; kw...), pars
 end
 
 function recalculate_GDDaysToSenescence(cdcval, ltoharvest, ccxval)

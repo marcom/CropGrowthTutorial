@@ -23,6 +23,7 @@ include("simulation.jl")
 include("phenology_process.jl")
 include("canopy_root_process.jl")
 include("biomass_yield_process.jl")
+include("regional_calibration.jl")
 
 
 #---- exports ----

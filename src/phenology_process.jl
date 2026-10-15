@@ -46,7 +46,10 @@ function process_crop_phenology(raw_phenology_df::AbstractDataFrame, sowing_phas
                 :sowingdate => sowingdate,
                 :harvestdate => harvestdate,
                 :daystoharvest => Day(harvestdate - sowingdate).value,
-                :year => gb[(sowing_phase,)][sow_i,:referenzjahr],
+                # harvest year: official yields are reported by harvest year, and winter
+                # crops are sown in the calendar year before (DWD's Referenzjahr of the
+                # sowing record is the sowing year)
+                :year => Dates.year(harvestdate),
                 :stations_id => gb[(sowing_phase,)][sow_i,:stations_id],
             )
             for key in keys(additional_phases)

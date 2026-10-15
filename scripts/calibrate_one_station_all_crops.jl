@@ -182,7 +182,7 @@ function main(station_=nothing)
                     yeari = rowi.year
                     crop_date = rowi.sowingdate
                     if (hk_clim_df[1, "date"] < crop_date < hk_clim_df[end, "date"]) && (string(yeari) in names(yield_df)) && !(ismissing(yield_df[1, string(yeari)]))
-                        append!(target_output, yield_df[1, string(yeari)] / 10)
+                        append!(target_output, yield_df[1, string(yeari)] / 10 * CropGrowthTutorial.DM_FRACTION[crop_type])
                     else
                         push!(inds, _i)
                     end
@@ -294,7 +294,7 @@ function main(station_=nothing)
                     if fit_type == :Biomass
                         append!(simulated_yield, ustrip(cropfield.dayout[end, "Biomass"]))
                     elseif fit_type == :Yield
-                        append!(simulated_yield, ustrip(cropfield.dayout[end, "Y(fresh)"]))
+                        append!(simulated_yield, ustrip(cropfield.dayout[end, "Y(dry)"]))
                     end
 
                     # base line yield
@@ -308,7 +308,7 @@ function main(station_=nothing)
                     if fit_type == :Biomass
                         append!(simulated_yield_baseline, ustrip(cropfield.dayout[end, "Biomass"]))
                     elseif fit_type == :Yield
-                        append!(simulated_yield_baseline, ustrip(cropfield.dayout[end, "Y(fresh)"]))
+                        append!(simulated_yield_baseline, ustrip(cropfield.dayout[end, "Y(dry)"]))
                     end
                 end
 
