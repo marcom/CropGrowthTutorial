@@ -34,11 +34,13 @@ using CSV
 using Dates
 using DataFrames
 
+const progress = CropGrowthTutorial.progress
+
 "Harvest years used for fitting and for the independent test."
 const FIT_YEARS = 2005:2016
 const TEST_YEARS = 2017:2024
 "Optimiser settings (fixed seed for reproducibility)."
-const MAXITERS = 200
+const MAXITERS = parse(Int, get(ENV, "CALIB_MAXITERS", "200"))
 const RNG_SEED = 1234
 
 "Persefone's parameter file name of each crop type (`data/crops/aquacrop/regions/<region>/`)."
@@ -56,6 +58,7 @@ function main(args = ARGS)
         station, crop = occursin(":", j) ? split(j, ":") : (j, "")
         push!(get!(selected, station, String[]), crop)
     end
+    progress("jobs: ", join(jobs, " "), ", maxiters $MAXITERS, output $outdir")
     stations_df = CropGrowthTutorial.get_phenology_stations()
     general_crop_data_df = CropGrowthTutorial.get_crop_parameters()
     commit = readchomp(`git -C $(projectdir()) rev-parse --short HEAD`)
@@ -65,7 +68,7 @@ function main(args = ARGS)
         clim_df = CropGrowthTutorial.get_regional_climate(region)
         soils = CropGrowthTutorial.get_regional_soils(region)
         mkpath(joinpath(outdir, region))
-        println("\n\n=== ", station_name, " -> ", region, ", soils ", soils)
+        progress("=== ", station_name, " -> ", region, ", soils ", soils)
 
         for roww in eachrow(general_crop_data_df)
             crop_type, crop_name = roww.crop_type, roww.aquacrop_name
@@ -73,11 +76,11 @@ function main(args = ARGS)
             silage = startswith(crop_type, "silage")
             fit_type = silage ? :Biomass : :Yield
             sowing_phase, harvest_phase = 10, silage ? 39 : 24
-            println("\n### ", crop_type)
+            progress("### ", crop_type, ": phenology")
 
             phenology_raw_df = CropGrowthTutorial.get_crop_phenology_data(crop_type, station_name)
             if isnothing(phenology_raw_df) || !issubset([sowing_phase, harvest_phase], phenology_raw_df.phase_id)
-                println("WARNING: not enough phenology data, skipping")
+                progress("WARNING: not enough phenology data, skipping")
                 continue
             end
             kw = (crop_dict = Dict{String,Any}("PlantingDens" => roww.plantingdens),)
@@ -86,22 +89,25 @@ function main(args = ARGS)
             crop_dict, phenology_df = CropGrowthTutorial.calibrate_phenology_parameters(
                 phenology_raw_df, crop_name, clim_df, sowing_phase, harvest_phase; kw...)
             if isnothing(phenology_df)
-                println("WARNING: not enough phenology data, skipping")
+                progress("WARNING: not enough phenology data, skipping")
                 continue
             end
+            progress(crop_type, ": canopy and roots")
             CropGrowthTutorial.calibrate_canopy_root_parameters!(crop_dict, crop_name)
 
             # 3. biomass/yield over all training seasons
+            progress(crop_type, ": biomass/yield fit")
             fit = CropGrowthTutorial.regional_seasons(region, crop_type, FIT_YEARS)
             test = CropGrowthTutorial.regional_seasons(region, crop_type, TEST_YEARS)
             if length(fit) < 5
-                println("WARNING: only $(length(fit)) seasons with yields, skipping")
+                progress("WARNING: only $(length(fit)) seasons with yields, skipping")
                 continue
             end
             t = @elapsed sim_fit = CropGrowthTutorial.calibrate_regional_biomass_yield_parameters!(
                 crop_dict, crop_name, fit_type, fit, soils, clim_df; maxiters = MAXITERS, rng_seed = RNG_SEED)
+            progress(crop_type, ": test years")
             sim_test = CropGrowthTutorial.simulate_regional(crop_name, crop_dict, fit_type, test, soils, clim_df)
-            println("fitted in $(round(t / 60, digits = 1)) min: ",
+            progress(crop_type, ": fitted in $(round(t / 60, digits = 1)) min: ",
                     Dict(k => crop_dict[k] for k in ("WP", "HI", "GDtranspLow", "GDDCGC", "GDDCDC") if haskey(crop_dict, k)))
 
             write_seasons(joinpath(outdir, region, PERSEFONE_FILE[crop_type] * "_seasons.csv"),
@@ -114,7 +120,7 @@ function main(args = ARGS)
             crop = AquaCrop.RepCrop()
             AquaCrop.set_crop!(crop, crop_name; aux = crop_dict)
             AquaCrop.save_crop(joinpath(outdir, region, PERSEFONE_FILE[crop_type] * ".toml"), crop, head)
-            println("INFO: saved ", crop_type, " for ", region)
+            progress("saved ", crop_type, " for ", region)
         end
     end
 end

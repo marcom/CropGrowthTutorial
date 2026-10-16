@@ -261,6 +261,7 @@ function calibrate_phenology_parameters(raw_phenology_df, crop_name, hk_clim_df,
         display(pheno_df)
         return crop_dict, nothing
     end
+    progress("phenology: $(size(pheno_df, 1)) sowing-harvest records, actual GDD")
     pheno_actual_df = process_crop_phenology_actual_gdd(crop_name, pheno_df, hk_clim_df; kw...)
      
     # setup the crop since we need some parameters of it
@@ -295,6 +296,7 @@ function calibrate_phenology_parameters(raw_phenology_df, crop_name, hk_clim_df,
          );
 
     # get the days and growing degree days for each phenology phase from the simulated data using the additional information
+    progress("phenology: simulated GDD")
     pheno_simulated_df = process_crop_phenology_simulated_gdd(crop_name, pheno_df, hk_clim_df; kwargs...)
 
     # compare the day difference between the actual data and the simulated data

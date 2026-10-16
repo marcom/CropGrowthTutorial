@@ -37,6 +37,12 @@ const SOIL_DEPTH = 5.0
 "Soils below this share of the region's arable land are left out of the fit (shares renormalised)."
 const MIN_SOIL_SHARE = 0.05
 
+"Log every single season run (`ENV[\"CALIB_VERBOSE\"] = 1`), to find where a run hangs."
+verbose() = get(ENV, "CALIB_VERBOSE", "0") == "1"
+
+"Timestamped progress message, flushed at once (long runs write to log files)."
+progress(msg...) = (println(Dates.format(now(), "yyyy-mm-dd HH:MM:SS"), "  ", msg...); flush(stdout))
+
 persefone_root() = get(ENV, "PERSEFONE_ROOT") do
     error("set ENV[\"PERSEFONE_ROOT\"] to a Persefone checkout with tmp/validation-data/")
 end
@@ -117,6 +123,13 @@ function run_persefone_season(soil_type, crop_name, crop_dict, sowdate, enddate,
               crop = crop_dict)
     cropfield, all_ok = start_cropfield(; kwargs...)
     all_ok.logi || return nothing
+    # AquaCrop converts GDDaysToHIo to days from the weather record; if the record ends
+    # first, dHIdt is undefined (< 0) and `season_run!` loops forever (AquaCrop.jl 1.0.0,
+    # `harvest_index_growth_coefficient`)
+    if cropfield.gvars[:crop].dHIdt < 0
+        @warn "$crop_name sown $sowdate: weather record too short for GDDaysToHIo, season counted as failed"
+        return nothing
+    end
     season_run!(cropfield)
     last = cropfield.dayout[end, :]
     return (dry_yield = last["Y(dry)"].val, biomass = last["Biomass"].val, matured = last["Stage"] == 0)
@@ -145,6 +158,7 @@ function simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_
     map(seasons) do s
         total = 0.0
         for (soil, share) in soils
+            verbose() && progress("  season $(s.season), $soil")
             out = run_persefone_season(soil, crop_name, crop_dict, s.sowdate, s.enddate, clim_df)
             (isnothing(out) || !out.matured) && return missing
             total += share * (var_name == :Yield ? out.dry_yield : out.biomass)
@@ -167,11 +181,16 @@ function calibrate_regional_biomass_yield_parameters!(crop_dict, crop_name, var_
     AquaCrop.set_crop!(crop, crop_name; aux = nothing)
     pars = biomass_yield_parameter_bounds(crop, crop_dict, var_name)
     observed = [s.observed for s in seasons]
+    neval = 0
     function get_val(x, p)
-        sim = simulate_regional(crop_name, trial_crop_dict(x, p, crop, crop_dict, var_name), var_name,
-                                seasons, soils, clim_df)
+        t = @elapsed sim = simulate_regional(crop_name, trial_crop_dict(x, p, crop, crop_dict, var_name),
+                                             var_name, seasons, soils, clim_df)
         # a season that fails or does not mature counts as a total loss
-        return mean((coalesce.(sim, 0.0) .- observed) .^ 2)
+        mse = mean((coalesce.(sim, 0.0) .- observed) .^ 2)
+        neval += 1
+        progress("evaluation $neval: mse $(round(mse, digits = 3)), $(count(ismissing, sim)) seasons unmatured, ",
+                 "$(round(t, digits = 1)) s, x = $(round.(x, sigdigits = 4))")
+        return mse
     end
     u = solve_bounded(get_val, pars; kw...)
     apply_solution!(crop_dict, u, pars, crop, var_name)
