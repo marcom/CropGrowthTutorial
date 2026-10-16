@@ -155,6 +155,25 @@ function set_silage_harvest_index!(crop_dict)
 end
 
 """
+    set_winter_rape_cold_tolerance!(crop_dict)
+
+Winter rape: pollination cold stress only below 5 °C minimum air temperature
+(`Tcold`, as AquaCrop's wheat and barley) instead of 10 °C.
+
+AquaCrop's rapeseed defaults (Australian canola) set `Tcold = 10`. German winter
+rape flowers in April, when nights below 10 °C are normal, so AquaCrop counted
+pollination failures in most years: the harvest index collapsed in some seasons
+(Jena 2007: 0.1 t/ha, 2020: 1.2 t/ha against ~3 t/ha observed) and the yields
+did not follow the observed years. With 5 °C these collapses disappear (check of
+the Jena seasons 2005-2024, 2026-10-16); a base temperature of 5 °C instead of 0 °C
+for the phenology was tested too and made the flowering dates worse.
+"""
+function set_winter_rape_cold_tolerance!(crop_dict)
+    crop_dict["Tcold"] = 5
+    return crop_dict
+end
+
+"""
     seasons = regional_seasons(region, crop_type, years)
 
 harvest years of `years` with both an observed yield and a regional sowing date,

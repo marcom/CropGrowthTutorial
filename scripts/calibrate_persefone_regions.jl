@@ -96,6 +96,8 @@ function main(args = ARGS)
             CropGrowthTutorial.calibrate_canopy_root_parameters!(crop_dict, crop_name)
             # silage maize is cut ~250 GDD after flowering, not at grain maturity
             silage && CropGrowthTutorial.set_silage_harvest_index!(crop_dict)
+            # German winter rape flowers in April: AquaCrop's canola cold limit of 10 °C fails its pollination
+            crop_type == "winter_rape" && CropGrowthTutorial.set_winter_rape_cold_tolerance!(crop_dict)
 
             # 3. biomass/yield over all training seasons
             progress(crop_type, ": biomass/yield fit")
