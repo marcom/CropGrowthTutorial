@@ -136,6 +136,25 @@ function run_persefone_season(soil_type, crop_name, crop_dict, sowdate, enddate,
 end
 
 """
+    set_silage_harvest_index!(crop_dict)
+
+Silage maize: let the harvest index build up from flowering to the (silage)
+harvest, `GDDaysToHIo = GDDaysToHarvest - GDDaysToFlowering`.
+
+AquaCrop's default maize builds it over 750 GDD after flowering (grain maize),
+but the harvest calibrated to DWD silage harvest dates comes ~250 GDD after
+flowering. AquaCrop converts that 750 GDD to days from the weather record, so
+it needs weather ~300 days after sowing: for the last sowing year of the record
+it gets no value and AquaCrop.jl 1.0.0 then hangs (see `run_persefone_season`).
+The biomass, which is what is fitted and used for silage maize, does not depend
+on the harvest index (maize WPy = 100 %: same water productivity during yield formation).
+"""
+function set_silage_harvest_index!(crop_dict)
+    crop_dict["GDDaysToHIo"] = crop_dict["GDDaysToHarvest"] - crop_dict["GDDaysToFlowering"]
+    return crop_dict
+end
+
+"""
     seasons = regional_seasons(region, crop_type, years)
 
 harvest years of `years` with both an observed yield and a regional sowing date,
@@ -151,8 +170,9 @@ end
     simulated = simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_df)
 
 area-weighted simulated dry yield (`:Yield`) or biomass (`:Biomass`) for each season,
-`missing` where AquaCrop fails or the crop does not mature by the end of the season
-(Persefone's validation leaves those seasons out as not harvested)
+`missing` where AquaCrop fails or a grain crop does not mature by the end of the season
+(Persefone does not harvest it); unmatured silage maize counts with its biomass at the
+season end (Persefone's latest harvest date)
 """
 function simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_df)
     map(seasons) do s
@@ -160,7 +180,11 @@ function simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_
         for (soil, share) in soils
             verbose() && progress("  season $(s.season), $soil")
             out = run_persefone_season(soil, crop_name, crop_dict, s.sowdate, s.enddate, clim_df)
-            (isnothing(out) || !out.matured) && return missing
+            isnothing(out) && return missing
+            # Persefone harvests silage maize by its latest harvest date (30 November,
+            # the season end here) even if unmatured, so its biomass then counts; an
+            # unmatured grain crop is not harvested in Persefone and counts as missing.
+            !out.matured && var_name == :Yield && return missing
             total += share * (var_name == :Yield ? out.dry_yield : out.biomass)
         end
         total
@@ -185,10 +209,10 @@ function calibrate_regional_biomass_yield_parameters!(crop_dict, crop_name, var_
     function get_val(x, p)
         t = @elapsed sim = simulate_regional(crop_name, trial_crop_dict(x, p, crop, crop_dict, var_name),
                                              var_name, seasons, soils, clim_df)
-        # a season that fails or does not mature counts as a total loss
+        # a season that is not harvested (fails, or unmatured grain crop) counts as a total loss
         mse = mean((coalesce.(sim, 0.0) .- observed) .^ 2)
         neval += 1
-        progress("evaluation $neval: mse $(round(mse, digits = 3)), $(count(ismissing, sim)) seasons unmatured, ",
+        progress("evaluation $neval: mse $(round(mse, digits = 3)), $(count(ismissing, sim)) seasons not harvested, ",
                  "$(round(t, digits = 1)) s, x = $(round.(x, sigdigits = 4))")
         return mse
     end

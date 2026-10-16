@@ -94,6 +94,8 @@ function main(args = ARGS)
             end
             progress(crop_type, ": canopy and roots")
             CropGrowthTutorial.calibrate_canopy_root_parameters!(crop_dict, crop_name)
+            # silage maize is cut ~250 GDD after flowering, not at grain maturity
+            silage && CropGrowthTutorial.set_silage_harvest_index!(crop_dict)
 
             # 3. biomass/yield over all training seasons
             progress(crop_type, ": biomass/yield fit")
