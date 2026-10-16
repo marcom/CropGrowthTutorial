@@ -36,9 +36,15 @@ using DataFrames
 
 const progress = CropGrowthTutorial.progress
 
-"Harvest years used for fitting and for the independent test."
-const FIT_YEARS = 2005:2016
-const TEST_YEARS = 2017:2024
+"""Harvest years used for fitting and for the independent test. `CALIB_TEST_YEARS`
+(comma-separated, e.g. `2007,2010,2013,2016,2019,2022`) selects other test years: the
+default block split confounds the test error with the yield trend and the warmer, drier
+recent years, so interleaved splits are compared with it."""
+const ALL_YEARS = 2005:2024
+const TEST_YEARS = haskey(ENV, "CALIB_TEST_YEARS") ? parse.(Int, split(ENV["CALIB_TEST_YEARS"], ",")) : 2017:2024
+const FIT_YEARS = setdiff(ALL_YEARS, TEST_YEARS)
+"Years as `first-last` if contiguous, else as a list."
+years_string(y) = y == first(y):last(y) ? "$(first(y))-$(last(y))" : join(y, ",")
 "Optimiser settings (fixed seed for reproducibility)."
 const MAXITERS = parse(Int, get(ENV, "CALIB_MAXITERS", "200"))
 const RNG_SEED = 1234
@@ -58,7 +64,8 @@ function main(args = ARGS)
         station, crop = occursin(":", j) ? split(j, ":") : (j, "")
         push!(get!(selected, station, String[]), crop)
     end
-    progress("jobs: ", join(jobs, " "), ", maxiters $MAXITERS, output $outdir")
+    progress("jobs: ", join(jobs, " "), ", maxiters $MAXITERS, output $outdir, ",
+             "fit years ", years_string(FIT_YEARS), ", test years ", years_string(TEST_YEARS))
     stations_df = CropGrowthTutorial.get_phenology_stations()
     general_crop_data_df = CropGrowthTutorial.get_crop_parameters()
     commit = readchomp(`git -C $(projectdir()) rev-parse --short HEAD`)
@@ -119,7 +126,7 @@ function main(args = ARGS)
             head = "Crop fited: crop_type=$crop_type station_name=$station_name region=$region " *
                    "soils=" * join(["$s:$(round(w, digits = 3))" for (s, w) in soils], ",") *
                    " phenology canopy $(lowercase(string(fit_type))) calibration against regional " *
-                   "yields in t DM/ha, harvest years $(first(FIT_YEARS))-$(last(FIT_YEARS)), Persefone set-up " *
+                   "yields in t DM/ha, harvest years $(years_string(FIT_YEARS)), Persefone set-up " *
                    "(CropGrowthTutorial $commit, maxiters=$MAXITERS, seed=$RNG_SEED)"
             crop = AquaCrop.RepCrop()
             AquaCrop.set_crop!(crop, crop_name; aux = crop_dict)
