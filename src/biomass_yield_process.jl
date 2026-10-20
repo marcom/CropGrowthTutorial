@@ -16,25 +16,11 @@ function calibrate_biomass_yield_parameters!(crop_dict, crop_name, soil_type, hk
     target_value = target_array[i]
 
     u, pars = _calibrate_biomass_yield_parameters(crop, crop_dict, crop_name, soil_type, crop_date, hk_clim_df, target_value, var_name; kw...)
-    apply_solution!(crop_dict, u, pars, crop, var_name)
-    return nothing
-end
-
-"""
-    apply_solution!(crop_dict, u, pars, crop, var_name)
-
-store the optimised parameters `u` in `crop_dict`, with the derived GDDaysToSenescence and an integer HI
-"""
-function apply_solution!(crop_dict, u, pars, crop, var_name)
     merge!(crop_dict, trial_crop_dict(u, pars, crop, crop_dict, var_name))
     return nothing
 end
 
-"""
-    pars = biomass_yield_parameter_bounds(crop, crop_dict, var_name)
-
-parameters calibrated in the biomass/yield step: name => [index, lower bound, upper bound, unused initial value]
-"""
+"Calibrated biomass/yield parameters: name => [index, lower, upper, initial value]."
 function biomass_yield_parameter_bounds(crop, crop_dict, var_name)
     # parameters to calibrate have some bounds and initial condition picked by hand
     pars = Dict(
@@ -49,11 +35,7 @@ function biomass_yield_parameter_bounds(crop, crop_dict, var_name)
     return pars
 end
 
-"""
-    trial = trial_crop_dict(x, pars, crop, crop_dict, var_name)
-
-crop parameters for the optimiser's trial vector `x`
-"""
+"Crop parameters for the optimiser's trial vector `x`."
 function trial_crop_dict(x, pars, crop, crop_dict, var_name)
     # given GDDCDC recalculate GDDaysToSenescence
     cdc = x[Int(pars["GDDCDC"][1])]
@@ -71,11 +53,7 @@ function trial_crop_dict(x, pars, crop, crop_dict, var_name)
     return merge(crop_dict, _crop_dict)
 end
 
-"""
-    u = solve_bounded(get_val, pars; kw...)
-
-minimise `get_val(x, pars)` within the bounds of `pars` with BlackBoxOptim
-"""
+"Minimise `get_val(x, pars)` within the bounds of `pars` with BlackBoxOptim."
 function solve_bounded(get_val, pars; kw...)
     lb = zeros(length(pars))
     ub = zeros(length(pars))
@@ -89,8 +67,7 @@ function solve_bounded(get_val, pars; kw...)
     prob = OptimizationProblem(get_val, u0, pars, lb = lb, ub = ub)
     maxiters = get(kw, :maxiters, 100)
     rng_seed = get(kw, :rng_seed, nothing)
-    # BlackBoxOptim seeds only when the run starts, after drawing the initial population
-    # (`Random` via BlackBoxOptim: not a direct dependency of this project)
+    # BlackBoxOptim draws the initial population before it applies RngSeed
     isnothing(rng_seed) || OptimizationBBO.BlackBoxOptim.Random.seed!(rng_seed)
     sol = solve(prob, BBO_adaptive_de_rand_1_bin_radiuslimited();
                 maxiters=maxiters,

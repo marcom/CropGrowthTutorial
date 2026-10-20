@@ -1,23 +1,9 @@
-#########################################################################
-# calibration against the regional yields used by Persefone's validation #
-#########################################################################
-#
-# Persefone (https://persefone-model.eu) runs AquaCrop per region with the
-# region's weather, the regional median DWD sowing date, the soils of the
-# region's arable land (area-weighted), a 5 m soil profile and the full weather
-# record as reference climate (`src/crop/aquacrop.jl` there). The functions
-# below fit the biomass/yield parameters with exactly that set-up, over many
-# seasons, against the official district yields aggregated to the region.
-#
-# The data come from a Persefone checkout given by ENV["PERSEFONE_ROOT"]:
-# `data/regions/<region>/weather.csv` and the tables that its fetch scripts
-# write to `tmp/validation-data/` (yields, phenology, region soils).
+# Calibration against regional yields with Persefone's AquaCrop set-up: regional
+# weather, median DWD sowing date, area-weighted soils of the arable land, 5 m soil
+# profile, full weather record as reference climate. Data come from the Persefone
+# checkout in ENV["PERSEFONE_ROOT"] (`data/regions/` and `tmp/validation-data/`).
 
-"""
-Dry-matter fraction of the official yields, as in Persefone's validation
-(`analysis/crop_validation/figures.jl`, `DM_FRACTION`): grain at 14 % and rape
-at 9 % moisture; silage maize is whole-plant fresh matter standardised to 35 % DM.
-"""
+"Dry-matter fraction of the official yields (silage maize: whole plant at 35 % DM)."
 const DM_FRACTION = Dict("winter_wheat" => 0.86, "winter_barley" => 0.86,
                          "winter_rape" => 0.91, "silage_maize" => 0.35)
 
@@ -37,10 +23,7 @@ const SOIL_DEPTH = 5.0
 "Soils below this share of the region's arable land are left out of the fit (shares renormalised)."
 const MIN_SOIL_SHARE = 0.05
 
-"Log every single season run (`ENV[\"CALIB_VERBOSE\"] = 1`), to find where a run hangs."
-verbose() = get(ENV, "CALIB_VERBOSE", "0") == "1"
-
-"Timestamped progress message, flushed at once (long runs write to log files)."
+"Timestamped progress message."
 progress(msg...) = (println(Dates.format(now(), "yyyy-mm-dd HH:MM:SS"), "  ", msg...); flush(stdout))
 
 persefone_root() = get(ENV, "PERSEFONE_ROOT") do
@@ -48,14 +31,10 @@ persefone_root() = get(ENV, "PERSEFONE_ROOT") do
 end
 validation_data(parts...) = joinpath(persefone_root(), "tmp", "validation-data", parts...)
 
-"Last day of a season (harvest year), as in Persefone's validation."
+"Last day of a season (harvest year)."
 season_end(crop_type, season) = crop_type == "silage_maize" ? Date(season, 11, 30) : Date(season, 9, 30)
 
-"""
-    df = get_regional_climate(region)
-
-daily weather of a Persefone region (the complete record, no gaps allowed)
-"""
+"Daily weather of a Persefone region (no gaps allowed)."
 function get_regional_climate(region)
     cols = [:date, :precipitation, :max_temperature, :min_temperature, :potential_evapotranspiration]
     df = CSV.read(joinpath(persefone_root(), "data", "regions", region, "weather.csv"), DataFrame;
@@ -66,12 +45,7 @@ function get_regional_climate(region)
     return disallowmissing(df)
 end
 
-"""
-    yields = get_regional_yields_dm(region, crop_type)
-
-official yields of a region in t dry matter/ha by harvest year: district yields
-area-weighted over the region's districts, as in Persefone's validation
-"""
+"Official yields of a region (t DM/ha) by harvest year, area-weighted over its districts."
 function get_regional_yields_dm(region, crop_type)
     y = CSV.read(validation_data("yields", "regional_yields.csv"), DataFrame; types = Dict(:district_code => String))
     d = CSV.read(validation_data("yields", "region_districts.csv"), DataFrame; types = Dict(:district_code => String))
@@ -81,22 +55,14 @@ function get_regional_yields_dm(region, crop_type)
     return Dict(r.year => r.dt_ha / 10 * DM_FRACTION[crop_type] for r in eachrow(g))
 end
 
-"""
-    sowing = get_regional_sowing(region, crop_type)
-
-regional median DWD sowing date by harvest year (the date Persefone's validation sows on)
-"""
+"Regional median DWD sowing date by harvest year."
 function get_regional_sowing(region, crop_type)
     df = CSV.read(validation_data("phenology", "regional_phenology_summary.csv"), DataFrame)
     df = df[(df.region .== region) .& (df.crop .== PHENOLOGY_CROP[crop_type]) .& (df.phase .== "sowing"), :]
     return Dict(r.season => Date(r.median_date) for r in eachrow(df))
 end
 
-"""
-    soils = get_regional_soils(region)
-
-soils of the region's arable land with at least `MIN_SOIL_SHARE`, as (soil, renormalised share)
-"""
+"Soils of the region's arable land as (soil, renormalised share)."
 function get_regional_soils(region)
     df = CSV.read(validation_data("region_soils.csv"), DataFrame)
     df = df[(df.region .== region) .& .!in.(df.soil, Ref(["nosoil", "nosoildata"])) .&
@@ -105,11 +71,8 @@ function get_regional_soils(region)
 end
 
 """
-    out = run_persefone_season(soil_type, crop_name, crop_dict, sowdate, enddate, clim_df)
-
-one AquaCrop season set up as in Persefone: sown and started on `sowdate`, run to
-`enddate`, full weather record as reference climate, 5 m soil profile. Returns
-(dry_yield, biomass, matured) in t/ha at the end, or `nothing` if AquaCrop fails.
+One AquaCrop season as in Persefone, from `sowdate` to `enddate`.
+Return (dry_yield, biomass, matured) in t/ha, or `nothing` if AquaCrop fails.
 """
 function run_persefone_season(soil_type, crop_name, crop_dict, sowdate, enddate, clim_df)
     kwargs = (runtype = NoFileRun(),
@@ -123,9 +86,7 @@ function run_persefone_season(soil_type, crop_name, crop_dict, sowdate, enddate,
               crop = crop_dict)
     cropfield, all_ok = start_cropfield(; kwargs...)
     all_ok.logi || return nothing
-    # AquaCrop converts GDDaysToHIo to days from the weather record; if the record ends
-    # first, dHIdt is undefined (< 0) and `season_run!` loops forever (AquaCrop.jl 1.0.0,
-    # `harvest_index_growth_coefficient`)
+    # If the weather record ends before GDDaysToHIo, dHIdt < 0 and AquaCrop.jl 1.0.0 hangs.
     if cropfield.gvars[:crop].dHIdt < 0
         @warn "$crop_name sown $sowdate: weather record too short for GDDaysToHIo, season counted as failed"
         return nothing
@@ -136,18 +97,9 @@ function run_persefone_season(soil_type, crop_name, crop_dict, sowdate, enddate,
 end
 
 """
-    set_silage_harvest_index!(crop_dict)
-
-Silage maize: let the harvest index build up from flowering to the (silage)
-harvest, `GDDaysToHIo = GDDaysToHarvest - GDDaysToFlowering`.
-
-AquaCrop's default maize builds it over 750 GDD after flowering (grain maize),
-but the harvest calibrated to DWD silage harvest dates comes ~250 GDD after
-flowering. AquaCrop converts that 750 GDD to days from the weather record, so
-it needs weather ~300 days after sowing: for the last sowing year of the record
-it gets no value and AquaCrop.jl 1.0.0 then hangs (see `run_persefone_season`).
-The biomass, which is what is fitted and used for silage maize, does not depend
-on the harvest index (maize WPy = 100 %: same water productivity during yield formation).
+Silage maize: build the harvest index from flowering to the silage harvest (~250 GDD)
+instead of AquaCrop's 750 GDD for grain maize, which needs weather beyond the record
+in the last year. The fitted biomass does not depend on it (maize WPy = 100 %).
 """
 function set_silage_harvest_index!(crop_dict)
     crop_dict["GDDaysToHIo"] = crop_dict["GDDaysToHarvest"] - crop_dict["GDDaysToFlowering"]
@@ -155,30 +107,16 @@ function set_silage_harvest_index!(crop_dict)
 end
 
 """
-    set_winter_rape_cold_tolerance!(crop_dict)
-
-Winter rape: pollination cold stress only below 5 °C minimum air temperature
-(`Tcold`, as AquaCrop's wheat and barley) instead of 10 °C.
-
-AquaCrop's rapeseed defaults (Australian canola) set `Tcold = 10`. German winter
-rape flowers in April, when nights below 10 °C are normal, so AquaCrop counted
-pollination failures in most years: the harvest index collapsed in some seasons
-(Jena 2007: 0.1 t/ha, 2020: 1.2 t/ha against ~3 t/ha observed) and the yields
-did not follow the observed years. With 5 °C these collapses disappear (check of
-the Jena seasons 2005-2024, 2026-10-16); a base temperature of 5 °C instead of 0 °C
-for the phenology was tested too and made the flowering dates worse.
+Winter rape: pollination cold stress below 5 °C (`Tcold`, as wheat and barley) instead
+of AquaCrop's canola default of 10 °C. German rape flowers in April, and with 10 °C the
+harvest index collapsed in many seasons (Jena 2007: 0.1 t/ha against ~3 t/ha observed).
 """
 function set_winter_rape_cold_tolerance!(crop_dict)
     crop_dict["Tcold"] = 5
     return crop_dict
 end
 
-"""
-    seasons = regional_seasons(region, crop_type, years)
-
-harvest years of `years` with both an observed yield and a regional sowing date,
-as (season, sowdate, enddate, observed t DM/ha)
-"""
+"Harvest years with an observed yield and a sowing date, as (season, sowdate, enddate, observed)."
 function regional_seasons(region, crop_type, years)
     yields, sowing = get_regional_yields_dm(region, crop_type), get_regional_sowing(region, crop_type)
     return [(season = s, sowdate = sowing[s], enddate = season_end(crop_type, s), observed = yields[s])
@@ -186,23 +124,16 @@ function regional_seasons(region, crop_type, years)
 end
 
 """
-    simulated = simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_df)
-
-area-weighted simulated dry yield (`:Yield`) or biomass (`:Biomass`) for each season,
-`missing` where AquaCrop fails or a grain crop does not mature by the end of the season
-(Persefone does not harvest it); unmatured silage maize counts with its biomass at the
-season end (Persefone's latest harvest date)
+Area-weighted simulated dry yield (`:Yield`) or biomass (`:Biomass`) per season, or
+`missing` if AquaCrop fails or a grain crop does not mature (Persefone does not harvest
+it). Unmatured silage maize is harvested at the season end, as in Persefone.
 """
 function simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_df)
     map(seasons) do s
         total = 0.0
         for (soil, share) in soils
-            verbose() && progress("  season $(s.season), $soil")
             out = run_persefone_season(soil, crop_name, crop_dict, s.sowdate, s.enddate, clim_df)
             isnothing(out) && return missing
-            # Persefone harvests silage maize by its latest harvest date (30 November,
-            # the season end here) even if unmatured, so its biomass then counts; an
-            # unmatured grain crop is not harvested in Persefone and counts as missing.
             !out.matured && var_name == :Yield && return missing
             total += share * (var_name == :Yield ? out.dry_yield : out.biomass)
         end
@@ -211,12 +142,8 @@ function simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_
 end
 
 """
-    calibrate_regional_biomass_yield_parameters!(crop_dict, crop_name, var_name, seasons, soils, clim_df; kw...)
-
-fit the biomass/yield parameters (same parameters and bounds as
-`calibrate_biomass_yield_parameters!`) to all `seasons` at once: minimises the
-mean squared error of the area-weighted simulated value against the observed
-regional yield. Returns the fitted value per season.
+Fit the biomass/yield parameters to all `seasons` at once (mean squared error against
+the regional yields). Return the fitted value per season.
 """
 function calibrate_regional_biomass_yield_parameters!(crop_dict, crop_name, var_name, seasons, soils, clim_df; kw...)
     @assert var_name in [:Biomass, :Yield] "var_name should be either :Biomass or :Yield"
@@ -236,6 +163,6 @@ function calibrate_regional_biomass_yield_parameters!(crop_dict, crop_name, var_
         return mse
     end
     u = solve_bounded(get_val, pars; kw...)
-    apply_solution!(crop_dict, u, pars, crop, var_name)
+    merge!(crop_dict, trial_crop_dict(u, pars, crop, crop_dict, var_name))
     return simulate_regional(crop_name, crop_dict, var_name, seasons, soils, clim_df)
 end
