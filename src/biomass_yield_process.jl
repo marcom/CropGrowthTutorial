@@ -67,12 +67,9 @@ function solve_bounded(get_val, pars; kw...)
     prob = OptimizationProblem(get_val, u0, pars, lb = lb, ub = ub)
     maxiters = get(kw, :maxiters, 100)
     rng_seed = get(kw, :rng_seed, nothing)
-    # BlackBoxOptim draws the initial population before it applies RngSeed
-    isnothing(rng_seed) || OptimizationBBO.BlackBoxOptim.Random.seed!(rng_seed)
-    sol = solve(prob, BBO_adaptive_de_rand_1_bin_radiuslimited();
-                maxiters=maxiters,
-                (isnothing(rng_seed) ? (; ) : (; RngSeed=rng_seed, RandomizeRngSeed=false))...
-    )
+    # BlackBoxOptim uses the global RNG
+    isnothing(rng_seed) || Random.seed!(rng_seed)
+    sol = solve(prob, BBO_adaptive_de_rand_1_bin_radiuslimited(); maxiters=maxiters)
     return sol.u
 end
 

@@ -5,6 +5,7 @@ using Printf
 using StatsBase
 using DataFrames
 using Dates
+using Random
 using CSV
 using AquaCrop
 using CairoMakie
