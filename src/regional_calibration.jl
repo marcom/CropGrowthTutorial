@@ -1,7 +1,8 @@
 # Calibration against regional yields with Persefone's AquaCrop set-up: regional
 # weather, median DWD sowing date, area-weighted soils of the arable land, 5 m soil
 # profile, full weather record as reference climate. Data come from the Persefone
-# checkout in ENV["PERSEFONE_ROOT"] (`data/regions/` and `tmp/validation-data/`).
+# checkout in ENV["PERSEFONE_ROOT"]: `data/regions/` and `data/crop_validation/downloads/`
+# (the observations of Persefone's crop validation).
 
 "Dry-matter fraction of the official yields (silage maize: whole plant at 35 % DM)."
 const DM_FRACTION = Dict("winter_wheat" => 0.86, "winter_barley" => 0.86,
@@ -27,9 +28,9 @@ const MIN_SOIL_SHARE = 0.05
 progress(msg...) = (println(Dates.format(now(), "yyyy-mm-dd HH:MM:SS"), "  ", msg...); flush(stdout))
 
 persefone_root() = get(ENV, "PERSEFONE_ROOT") do
-    error("set ENV[\"PERSEFONE_ROOT\"] to a Persefone checkout with tmp/validation-data/")
+    error("set ENV[\"PERSEFONE_ROOT\"] to a Persefone checkout with data/crop_validation/downloads/")
 end
-validation_data(parts...) = joinpath(persefone_root(), "tmp", "validation-data", parts...)
+validation_data(parts...) = joinpath(persefone_root(), "data", "crop_validation", "downloads", parts...)
 
 "Last day of a season (harvest year)."
 season_end(crop_type, season) = crop_type == "silage_maize" ? Date(season, 11, 30) : Date(season, 9, 30)
