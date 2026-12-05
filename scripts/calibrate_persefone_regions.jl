@@ -41,6 +41,8 @@ function main(args = ARGS)
     stations_df = CropGrowthTutorial.get_phenology_stations()
     general_crop_data_df = CropGrowthTutorial.get_crop_parameters()
     commit = readchomp(`git -C $(projectdir()) rev-parse --short HEAD`)
+    # the weather comes from this Persefone commit (the observations are not under version control)
+    persefone_commit = readchomp(`git -C $(CropGrowthTutorial.persefone_root()) rev-parse --short HEAD`)
 
     for (station_name, crops) in selected
         region = CropGrowthTutorial.STATION_REGION[station_name]
@@ -95,7 +97,7 @@ function main(args = ARGS)
                    "soils=" * join(["$s:$(round(w, digits = 3))" for (s, w) in soils], ",") *
                    " phenology canopy $(lowercase(string(fit_type))) calibration against regional " *
                    "yields in t DM/ha, harvest years $(years_string(FIT_YEARS)), Persefone set-up " *
-                   "(CropGrowthTutorial $commit, maxiters=$MAXITERS, seed=$RNG_SEED)"
+                   "(CropGrowthTutorial $commit, Persefone $persefone_commit, maxiters=$MAXITERS, seed=$RNG_SEED)"
             crop = AquaCrop.RepCrop()
             AquaCrop.set_crop!(crop, crop_name; aux = crop_dict)
             AquaCrop.save_crop(joinpath(outdir, region, PERSEFONE_FILE[crop_type] * ".toml"), crop, head)
