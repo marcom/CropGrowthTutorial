@@ -8,9 +8,10 @@ returns a DataFrame with the dates of the `sowing_phase` and `harvest_phase` and
 """
 function process_crop_phenology(raw_phenology_df::AbstractDataFrame, sowing_phase::Int, harvest_phase::Int)
     # this phases are from data/exp_raw/phase_descriptions.csv
+    # (oats have no flowering phase, use panicle emergence 66)
     additional_phases = Dict(
         :emergencedate=>[12, 16], 
-        :beginfloweringdate=>[5, 18, 17], 
+        :beginfloweringdate=>[5, 18, 17, 66],
         :endfloweringdate=>[7, 6, 41]) 
         # :senescensedate=>[21, 31, 32, 63, 64, 22])
 
