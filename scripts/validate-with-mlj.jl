@@ -175,7 +175,7 @@ function predict_one(crop_dict::Dict, weather_df::DataFrame, aquacrop_name::Stri
         return Inf
     else
         if fit_type == :Yield
-            return cropfield.dayout[end,"Y(fresh)"].val
+            return cropfield.dayout[end,"Y(dry)"].val
         elseif fit_type == :Biomass
             return cropfield.dayout[end,"Biomass"].val
         else
@@ -308,9 +308,9 @@ function crossvalidate_fit(
     model = AquaCropFit(; rng_seed, maxiter)
     X = CropInputs(; station_name, crop_type, aquacrop_name, soil_type, planting_density,
                    weather_df, phenology_raw_df, years)
-    # the yield/biomass data is in units of dt = 10 tons, so we divide by 10 to get tons
-    # (actually it's dt/ha, and dividing by 10 gives ton/ha)
-    y = Float64[getindex(yields, Symbol(year)) / 10 for year in years]
+    # yields are in dt/ha as reported: divide by 10 for t/ha, then convert to dry matter
+    # (silage maize is whole-plant fresh matter at 35 % DM), as AquaCrop's dry yield/biomass
+    y = Float64[getindex(yields, Symbol(year)) / 10 * CropGrowthTutorial.DM_FRACTION[crop_type] for year in years]
 
     println("soil_type = $soil_type, aquacrop_name = $aquacrop_name, planting_density = $planting_density")
     println("y = $y")

@@ -37,7 +37,7 @@ function process_crop_phenology(raw_phenology_df::AbstractDataFrame, sowing_phas
     while logi
         if gb[(harvest_phase,)][harv_i,:date] <= gb[(sowing_phase,)][sow_i,:date]
             harv_i += 1
-        elseif gb[(harvest_phase,)][harv_i,:date] >= gb[(sowing_phase,)][sow_i,:date] + Year(1)
+        elseif gb[(harvest_phase,)][harv_i,:date] > gb[(sowing_phase,)][sow_i,:date] + Day(410)
             sow_i += 1
         else
             sowingdate = gb[(sowing_phase,)][sow_i,:date]
@@ -46,7 +46,8 @@ function process_crop_phenology(raw_phenology_df::AbstractDataFrame, sowing_phas
                 :sowingdate => sowingdate,
                 :harvestdate => harvestdate,
                 :daystoharvest => Day(harvestdate - sowingdate).value,
-                :year => gb[(sowing_phase,)][sow_i,:referenzjahr],
+                # harvest year, as the official yields (winter crops are sown the year before)
+                :year => Dates.year(harvestdate),
                 :stations_id => gb[(sowing_phase,)][sow_i,:stations_id],
             )
             for key in keys(additional_phases)
@@ -258,6 +259,7 @@ function calibrate_phenology_parameters(raw_phenology_df, crop_name, hk_clim_df,
         display(pheno_df)
         return crop_dict, nothing
     end
+    progress("phenology: $(size(pheno_df, 1)) sowing-harvest records, actual GDD")
     pheno_actual_df = process_crop_phenology_actual_gdd(crop_name, pheno_df, hk_clim_df; kw...)
      
     # setup the crop since we need some parameters of it
@@ -277,13 +279,17 @@ function calibrate_phenology_parameters(raw_phenology_df, crop_name, hk_clim_df,
     pars = ["GDDaysToHarvest", "GDDaysToFlowering", "GDDaysToGermination"]
     cols = [:harvest_actualgdd, :beginflowering_actualgdd, :emergence_actualgdd]
     for (par_, col) in zip(pars, cols)
-        v = pheno_actual_df[!,col]
-        crop_dict[par_] = _select_val( ff(v), getfield(crop, Symbol(par_)) )
+        v = collect(skipmissing(pheno_actual_df[!, col]))
+        fallback = getfield(crop, Symbol(par_))
+        crop_dict[par_] = length(v) >= minimal_pheno_data ? _select_val(ff(v), fallback) : fallback
     end
 
-    v = pheno_actual_df[:,:endflowering_actualgdd]
+    paired_len = [e - b for (b, e) in zip(pheno_actual_df[!, :beginflowering_actualgdd],
+                                          pheno_actual_df[!, :endflowering_actualgdd])
+                  if !ismissing(b) && !ismissing(e) && e > b]
     par_ = "GDDLengthFlowering"
-    crop_dict[par_] = _select_val( ff(v) - crop_dict["GDDaysToFlowering"], getfield(crop, Symbol(par_)) ) 
+    fallback_len = getfield(crop, Symbol(par_))
+    crop_dict[par_] = length(paired_len) >= minimal_pheno_data ? _select_val(ff(paired_len), fallback_len) : fallback_len
 
     # create a kw tuple with the additional information that we wish to pass to AquaCrop
     # consider the median of the actual gdd distribution for each phenology phase
@@ -292,6 +298,7 @@ function calibrate_phenology_parameters(raw_phenology_df, crop_name, hk_clim_df,
          );
 
     # get the days and growing degree days for each phenology phase from the simulated data using the additional information
+    progress("phenology: simulated GDD")
     pheno_simulated_df = process_crop_phenology_simulated_gdd(crop_name, pheno_df, hk_clim_df; kwargs...)
 
     # compare the day difference between the actual data and the simulated data
