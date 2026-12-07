@@ -140,6 +140,7 @@ function MMI.fit(model::AquaCropFit, verbosity::Int, X::CropInputs, y::AbstractV
     # 2. Calibrate the canopy growth parameters
     println("running CropGrowthTutorial.calibrate_canopy_root_parameters!")
     @time CropGrowthTutorial.calibrate_canopy_root_parameters!(crop_dict, aquacrop_name);
+    crop_type == "winter_rape" && CropGrowthTutorial.set_winter_rape_cold_tolerance!(crop_dict)
 
     # 3. Calibrate biomass-yield parameters
     println("running CropGrowthTutorial.calibrate_biomass_yield_parameters!")

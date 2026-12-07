@@ -27,6 +27,7 @@ using DataFrames
 using Unitful
 using CairoMakie
 using Plots
+import TOML
 
 Plots.gr()
 Plots.default(
@@ -129,9 +130,11 @@ function main(crop_file_path, station_, _crop_type)
             # Convert RepCrop struct to a Dict and force planting density from general data
             acceptd_fields = [:GDDCGC, :GDDaysToGermination, :GDDaysToFlowering, :GDDaysToMaxRooting,
                 :GDDLengthFlowering, :GDDCDC, :RootMax, :GDDaysToHarvest, :GDDaysToFullCanopy,
-                :GDtranspLow, :PlantingDens, :GDDaysToSenescence, :WP]
+                :GDtranspLow, :PlantingDens, :GDDaysToSenescence, :WP, :Tcold]
             crop_dict = Dict{String,Any}(string(k) => getfield(c, k) for k in fieldnames(typeof(c)) if k in acceptd_fields)
             crop_dict["PlantingDens"] = plantingdens
+            # keep the crop's default Tcold if the file has none (RepCrop() has a generic one)
+            haskey(TOML.parsefile(crop_file_path)["crop"], "Tcold") || delete!(crop_dict, "Tcold")
 
             # kw: pass the full crop dict
             kw_sim = (crop_dict=crop_dict,)

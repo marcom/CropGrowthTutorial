@@ -107,16 +107,6 @@ function set_silage_harvest_index!(crop_dict)
     return crop_dict
 end
 
-"""
-Winter rape: pollination cold stress below 5 °C (`Tcold`, as wheat and barley) instead
-of AquaCrop's canola default of 10 °C. German rape flowers in April, and with 10 °C the
-harvest index collapsed in many seasons (Jena 2007: 0.1 t/ha against ~3 t/ha observed).
-"""
-function set_winter_rape_cold_tolerance!(crop_dict)
-    crop_dict["Tcold"] = 5
-    return crop_dict
-end
-
 "Harvest years with an observed yield and a sowing date, as (season, sowdate, enddate, observed)."
 function regional_seasons(region, crop_type, years)
     yields, sowing = get_regional_yields_dm(region, crop_type), get_regional_sowing(region, crop_type)
@@ -265,7 +255,7 @@ function europeancropdefaults(crop_type; overrides = Dict{String,Any}())
     elseif crop_type == "winter_rape"
         Dict{String,Any}(
             "ModeCycle" => :GDDays,
-            "Tbase" => 0.0, "Tupper" => 30.0, "Tcold" => 5, "Theat" => 35,
+            "Tbase" => 0.0, "Tupper" => 30.0, "Tcold" => WINTER_RAPE_TCOLD, "Theat" => 35,
             "AnaeroPoint" => 5, "pSenescence" => 0.70, "DryMatter" => 91,
             "CCx" => 0.88, "KcTop" => 1.10, "KcDecline" => 0.08,
             "RootMin" => 0.30, "RootMax" => 1.50,

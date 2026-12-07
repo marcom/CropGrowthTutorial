@@ -43,6 +43,7 @@ using CairoMakie
 using DataFrames
 using Dates
 using Statistics
+import TOML
 using Unitful
 
 #############
@@ -59,7 +60,7 @@ const OUTPUT_METRIC = :output
 const TOML_FIELDS = [
     "GDDCGC", "GDDaysToGermination", "GDDaysToFlowering", "GDDaysToMaxRooting",
     "GDDLengthFlowering", "GDDCDC", "RootMax", "GDDaysToHarvest", "GDDaysToFullCanopy",
-    "GDtranspLow", "PlantingDens", "GDDaysToSenescence", "WP", "HI"
+    "GDtranspLow", "PlantingDens", "GDDaysToSenescence", "WP", "HI", "Tcold"
 ]
 
 const DEFAULT_REGIONS = [
@@ -194,12 +195,7 @@ end
 function _load_crop_dict_from_toml(crop_type::AbstractString, station_name::AbstractString)
     for station_candidate in _station_name_candidates(station_name)
         toml_path = datadir("sims", crop_type * "_" * station_candidate * ".TOML")
-        if !isfile(toml_path)
-            continue
-        end
-        crop = AquaCrop.RepCrop()
-        AquaCrop.load_gvars_from_toml!(crop, toml_path)
-        return Dict{String,Any}(string(k) => getfield(crop, k) for k in fieldnames(typeof(crop)) if string(k) in TOML_FIELDS)
+        isfile(toml_path) && return _load_crop_dict_from_path(toml_path)
     end
     return nothing
 end
@@ -216,7 +212,10 @@ function _load_crop_dict_from_path(toml_path::AbstractString)
     isfile(toml_path) || return nothing
     crop = AquaCrop.RepCrop()
     AquaCrop.load_gvars_from_toml!(crop, toml_path)
-    return Dict{String,Any}(string(k) => getfield(crop, k) for k in fieldnames(typeof(crop)) if string(k) in TOML_FIELDS)
+    d = Dict{String,Any}(string(k) => getfield(crop, k) for k in fieldnames(typeof(crop)) if string(k) in TOML_FIELDS)
+    # keep the crop's default Tcold if the file has none (RepCrop() has a generic one)
+    haskey(TOML.parsefile(toml_path)["crop"], "Tcold") || delete!(d, "Tcold")
+    return d
 end
 
 function _load_crop_dict_from_germany_params(crop_type::AbstractString)

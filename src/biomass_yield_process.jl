@@ -115,3 +115,17 @@ function find_closest_to_median(target_array)
 
     return i 
 end
+
+"""
+Default winter rape pollination cold stress threshold (`Tcold`, °C), as for wheat and
+barley, instead of AquaCrop's canola default of 10 °C. German rape flowers in April, and
+with 10 °C the harvest index collapsed in many seasons (Jena 2007: 0.1 t/ha against
+~3 t/ha observed).
+"""
+const WINTER_RAPE_TCOLD = 5
+
+"Set the winter rape `Tcold` in `crop_dict` (default `WINTER_RAPE_TCOLD`)."
+function set_winter_rape_cold_tolerance!(crop_dict, tcold = WINTER_RAPE_TCOLD)
+    crop_dict["Tcold"] = tcold
+    return crop_dict
+end

@@ -127,6 +127,7 @@ function main()
 
                 # 2. Calibrate the canopy growth parameters
                 CropGrowthTutorial.calibrate_canopy_root_parameters!(crop_dict, crop_name)
+                crop_type == "winter_rape" && CropGrowthTutorial.set_winter_rape_cold_tolerance!(crop_dict)
 
                 if fit_type == :PhenologyCanopy
                     fit_description = "phenology canopy calibration"
